@@ -49,6 +49,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | HTML Sanitizer
+    |--------------------------------------------------------------------------
+    |
+    | HTML fields and blog posts are cleaned by App\Helpers\LAHtmlSanitizer before they are saved and shown.
+    | iframe_hosts: hosts whose https:// iframes (video embeds) are kept; other iframes are removed.
+    |
+    */
+
+    'html_sanitizer' => [
+        'iframe_hosts' => ['www.youtube.com', 'youtube.com', 'www.youtube-nocookie.com', 'player.vimeo.com'],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Log Types
     |--------------------------------------------------------------------------
     */

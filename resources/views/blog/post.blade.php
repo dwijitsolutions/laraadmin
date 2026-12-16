@@ -127,7 +127,7 @@ $back
             </div>
             <div class="col-md-9">
                 <div class="blog-content">
-                    {!! $post->content !!}
+                    {!! \App\Helpers\LAHtmlSanitizer::clean($post->content) !!}
                 </div>
             </div>
         </div>

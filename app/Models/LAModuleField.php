@@ -307,12 +307,12 @@ class LAModuleField extends Model
                 if (isset($external_module->view_col)) {
                     $external_value_viewcol_name = $external_module->view_col;
 
-                    return $external_value[0]->$external_value_viewcol_name;
+                    return e($external_value[0]->$external_value_viewcol_name);
                 } else {
                     if (isset($external_value[0]->{'name'})) {
-                        return $external_value[0]->name;
+                        return e($external_value[0]->name);
                     } elseif (isset($external_value[0]->{'title'})) {
-                        return $external_value[0]->title;
+                        return e($external_value[0]->title);
                     }
                 }
             } else {
@@ -342,16 +342,16 @@ class LAModuleField extends Model
                     $external_value_viewcol_name = $external_module->view_col;
 
                     // return $external_value[0]->$external_value_viewcol_name;
-                    return '<a '.config('laraadmin.ajaxload').' href="'.url(config('laraadmin.adminRoute').'/'.$external_table_name.'/'.$external_value[0]->id).'">'.$external_value[0]->$external_value_viewcol_name.'</a>';
+                    return '<a '.config('laraadmin.ajaxload').' href="'.url(config('laraadmin.adminRoute').'/'.$external_table_name.'/'.$external_value[0]->id).'">'.e($external_value[0]->$external_value_viewcol_name).'</a>';
                 } else {
                     if (isset($external_value[0]->{'name'})) {
-                        return $external_value[0]->name;
+                        return e($external_value[0]->name);
 
-                        return '<a '.config('laraadmin.ajaxload').' href="'.url(config('laraadmin.adminRoute').'/'.$external_table_name.'/'.$external_value[0]->id).'">'.$external_value[0]->name.'</a>';
+                        return '<a '.config('laraadmin.ajaxload').' href="'.url(config('laraadmin.adminRoute').'/'.$external_table_name.'/'.$external_value[0]->id).'">'.e($external_value[0]->name).'</a>';
                     } elseif (isset($external_value[0]->{'title'})) {
-                        return $external_value[0]->title;
+                        return e($external_value[0]->title);
 
-                        return '<a '.config('laraadmin.ajaxload').' href="'.url(config('laraadmin.adminRoute').'/'.$external_table_name.'/'.$external_value[0]->id).'">'.$external_value[0]->title.'</a>';
+                        return '<a '.config('laraadmin.ajaxload').' href="'.url(config('laraadmin.adminRoute').'/'.$external_table_name.'/'.$external_value[0]->id).'">'.e($external_value[0]->title).'</a>';
                     }
                 }
             } else {

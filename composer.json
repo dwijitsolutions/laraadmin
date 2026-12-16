@@ -27,6 +27,7 @@
         "laravel/tinker": "^3.0",
         "laravel/ui": "^4.6",
         "spatie/laravel-backup": "^10.0",
+        "symfony/html-sanitizer": "^8.1",
         "yajra/laravel-datatables-oracle": "^13.0"
     },
     "require-dev": {
