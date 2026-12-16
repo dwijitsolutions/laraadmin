@@ -28,13 +28,23 @@ return [
     | private_uploads: Uploaded file remains private and can be seen by respective owners + Super Admin only
     | default_public: Will make default uploads public / private
     | allow_filename_change: allows user to modify filenames after upload. Changes will be only in Database not on actual files.
+    | allowed_extensions: file extensions that can be uploaded, or a file renamed to. Never add php, phtml, phar,
+    |     html, js or other types a server or browser would run.
+    | max_size: largest upload in kilobytes (PHP's upload_max_filesize and post_max_size also apply)
+    | thumbnail_max_size: largest thumbnail, in pixels, that /files/{hash}/{name}?s= creates
+    |
+    | The Dropzone uploaders check type and size in the browser too (acceptedFiles / maxFilesize in
+    | resources/views/la/uploads/index.blade.php and resources/js/laraadmin/app.js): change them to match.
     |
     */
 
     'uploads' => [
         'private_uploads' => false,
         'default_public' => false,
-        'allow_filename_change' => true
+        'allow_filename_change' => true,
+        'allowed_extensions' => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'pdf'],
+        'max_size' => 2048,
+        'thumbnail_max_size' => 1000,
     ],
 
     /*

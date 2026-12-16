@@ -336,7 +336,16 @@ class LAHelper
      */
     public static function createThumbnail($filepath, $thumbpath, $thumbnail_width, $thumbnail_height, $background = false)
     {
-        list($original_width, $original_height, $original_type) = getimagesize($filepath);
+        // Bound the size: GD allocates about 4 bytes per pixel of the new image
+        $max_size = (int) config('laraadmin.uploads.thumbnail_max_size', 1000);
+        $thumbnail_width = max(1, min((int) $thumbnail_width, $max_size));
+        $thumbnail_height = max(1, min((int) $thumbnail_height, $max_size));
+
+        $image_size = @getimagesize($filepath);
+        if ($image_size === false || $image_size[0] < 1 || $image_size[1] < 1) {
+            return false;
+        }
+        list($original_width, $original_height, $original_type) = $image_size;
         if ($original_width > $original_height) {
             $new_width = $thumbnail_width;
             $new_height = intval($original_height * $new_width / $original_width);
@@ -358,7 +367,10 @@ class LAHelper
         } else {
             return false;
         }
-        $old_image = $imgcreatefrom($filepath);
+        $old_image = @$imgcreatefrom($filepath);
+        if ($old_image === false) {
+            return false;
+        }
         $new_image = imagecreatetruecolor($thumbnail_width, $thumbnail_height); // creates new image, but with a black background
         // figuring out the color for the background
         if (is_array($background) && count($background) === 3) {
