@@ -159,12 +159,11 @@ Sites carry their own fixes for these until they are fixed here:
   module and its menu. "Generate CRUD" gives it to Super Admin only.
 - **Suggested fix:** grant Super Admin only, as `generate_crud()` does, and let the admin grant other roles.
 
-### 2.7 Uploads accept any file type
+### 2.7 Uploads accept any file type (fixed, issue #327)
 
-- **What:** `UploadsController::upload_files()` has no type or size validation (the rules are commented out). Since
-  1.13.1, HTML, SVG and XML files are always downloaded rather than shown inline, and files can't be renamed out of
-  `storage/uploads`.
-- **Suggested fix:** validate against a configurable list of extensions and a maximum size.
+Uploads and renames accept only `config('laraadmin.uploads.allowed_extensions')`, up to `uploads.max_size` KB. File
+names lose characters that could start a tag or break a URL. `/files/{hash}/{name}` shows only images (not SVG), PDF,
+plain text, audio and video inline, decided by the file's content; everything else is downloaded.
 
 ### 2.8 Entrust doesn't clear its cache when roles or permissions change
 
@@ -172,6 +171,27 @@ Sites carry their own fixes for these until they are fixed here:
   permissions, but `attachRole()` / `detachRole()` / `attachPermission()` / `detachPermission()` don't clear them.
 - **Workaround in 1.13.1:** LaraAdmin calls `LAHelper::clearAccessCache()` after each change it makes.
 - **Suggested fix:** clear the cache in those Entrust methods (laraadmin/entrust 7.0.1), then drop the workaround.
+
+### 2.9 Stored XSS in record pages, listings and blog posts (fixed, issues #325 and #326)
+
+`LAFormMaker::display()` (`@la_display`) escapes every value; URL fields link only to http(s), ftp, mailto and tel;
+Color fields accept only colours. HTML fields and blog post content are cleaned by `App\Helpers\LAHtmlSanitizer`
+(symfony/html-sanitizer) when saved, shown, and loaded into the editor. Related-record names in DataTables listings
+(`LAModuleField::getFieldValue()` / `getFieldLink()`) are escaped.
+
+### 2.10 Thumbnail size was unbounded (fixed, issue #328)
+
+`?s=` on `/files/{hash}/{name}` is a whole number from 1 to `config('laraadmin.uploads.thumbnail_max_size')`
+(default 1000); anything else gives 150. `LAHelper::createThumbnail()` clamps too, and returns `false` for files GD
+cannot read, which are then served as they are.
+
+### 2.11 The upload manager builds HTML from upload names in JavaScript
+
+- **What:** `resources/views/la/uploads/index.blade.php` and `resources/js/laraadmin/app.js` concatenate `upload.name`
+  into HTML strings and attributes (`title="..."`, `upload='{json}'`, `.html("File: "+name)`). Since 2.7, new names
+  cannot contain `<`, `>`, `"`, `'` or `&`, but uploads named before that still can.
+- **Suggested fix:** build those elements with jQuery `.text()` / `.attr()` instead of strings, then rebuild
+  `public/la-assets/js/app.js`. Or rename existing uploads with unsafe names once.
 
 ## 3. Decisions pending
 

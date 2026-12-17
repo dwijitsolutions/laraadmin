@@ -12,6 +12,7 @@ namespace App\Models;
 
 use App\Helpers\CodeGenerator;
 use App\Helpers\LAHelper;
+use App\Helpers\LAHtmlSanitizer;
 use Exception;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
@@ -1341,6 +1342,10 @@ class LAModule extends Model
                             }
                         }
                         $row->{$field['colname']} = $request->{$field['colname']};
+                        break;
+                    case 'HTML':
+                        // Rich text is shown unescaped: keep the formatting, remove scripts and event handlers
+                        $row->{$field['colname']} = LAHtmlSanitizer::clean($request->{$field['colname']});
                         break;
                     case 'Image':
                         $image = $request->{$field['colname']};

@@ -87,26 +87,24 @@ class UploadsController extends Controller
             // Check if thumbnail
             $size = $request->input('s');
             if (isset($size)) {
-                if (! is_numeric($size)) {
-                    $size = 150;
-                }
+                $size = self::thumbnailSize($size);
                 $thumbpath = storage_path('thumbnails/'.basename($upload->path).'-'.$size.'x'.$size);
 
                 if (File::exists($thumbpath)) {
                     $path = $thumbpath;
-                } else {
-                    // Create Thumbnail
-                    LAHelper::createThumbnail($upload->path, $thumbpath, $size, $size, 'transparent');
+                } elseif (LAHelper::createThumbnail($upload->path, $thumbpath, $size, $size, 'transparent')) {
                     $path = $thumbpath;
                 }
+                // Otherwise GD cannot resize this file (not a GIF, JPEG or PNG): serve the original
             }
 
             $file = File::get($path);
             $type = File::mimeType($path);
 
-            // Files a browser would run as a page (HTML, SVG, XML) are only downloaded, never shown inline
+            // Only types a browser shows passively are served inline. Everything else, including files a browser
+            // would run as a page (HTML, SVG, XML) or show as source (PHP), is downloaded.
             $download = $request->input('download');
-            if (isset($download) || in_array($type, ['text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/xml', 'application/xml'], true)) {
+            if (isset($download) || ! self::isInlineType($type)) {
                 return response()->download($path, $upload->name);
             } else {
                 $response = FacadeResponse::make($file, 200);
@@ -129,21 +127,30 @@ class UploadsController extends Controller
     {
         if (LAModule::hasAccess('Uploads', 'create')) {
             if ($request->hasFile('file')) {
-                /*
-                $rules = array(
-                    'file' => 'mimes:jpg,jpeg,bmp,png,pdf|max:3000',
-                );
-                $validation = Validator::make($input, $rules);
+                $validation = Validator::make($request->all(), [
+                    'file' => [
+                        'file',
+                        'max:'.(int) config('laraadmin.uploads.max_size', 2048),
+                        'extensions:'.implode(',', self::allowedExtensions()),
+                    ],
+                ]);
                 if ($validation->fails()) {
-                    return response()->json($validation->errors()->first(), 400);
+                    // Dropzone shows the "error" key
+                    return response()->json([
+                        'status' => 'error',
+                        'error' => $validation->errors()->first('file'),
+                    ], 422);
                 }
-                */
                 $file = $request->file('file');
 
-                // print_r($file);
-
                 $folder = storage_path('uploads');
-                $filename = $file->getClientOriginalName();
+                $filename = self::safeFilename($file->getClientOriginalName());
+                if ($filename === '' || $filename === '.' || $filename === '..') {
+                    return response()->json([
+                        'status' => 'error',
+                        'error' => 'Invalid file name',
+                    ], 422);
+                }
 
                 $date_append = date('Y-m-d-His-');
                 $upload_success = $request->file('file')->move($folder, $date_append.$filename);
@@ -327,7 +334,7 @@ class UploadsController extends Controller
         if (LAModule::hasAccess('Uploads', 'edit')) {
             $file_id = $request->input('file_id');
             // A plain file name: the file must stay in the uploads folder
-            $filename = trim(basename(str_replace('\\', '/', (string) $request->input('filename'))));
+            $filename = self::safeFilename($request->input('filename'));
             if ($filename === '' || $filename === '.' || $filename === '..') {
                 return response()->json([
                     'status' => 'failure',
@@ -342,11 +349,21 @@ class UploadsController extends Controller
             $date_append = date('Y-m-d-His-');
             if (isset($upload->id)) {
                 if ($upload->user_id == Auth::user()->id || Entrust::hasRole('SUPER_ADMIN')) {
+                    // The new name may keep the file's extension, or use one that can be uploaded
+                    $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+                    if ($extension !== strtolower((string) $upload_old->extension) && ! in_array($extension, self::allowedExtensions(), true)) {
+                        return response()->json([
+                            'status' => 'failure',
+                            'message' => 'File type not allowed'
+                        ]);
+                    }
+
                     $basename = basename($upload_old->path, $upload_old->extension);
                     rename($folder.DIRECTORY_SEPARATOR.$basename.$upload_old->extension, $folder.DIRECTORY_SEPARATOR.$date_append.$filename);
 
                     // Update filename
                     $upload->name = $filename;
+                    $upload->extension = pathinfo($filename, PATHINFO_EXTENSION);
                     $upload->path = $folder.DIRECTORY_SEPARATOR.$date_append.$filename;
                     $upload->save();
 
@@ -506,5 +523,61 @@ class UploadsController extends Controller
         Upload::update_local_upload_paths();
 
         return redirect(config('laraadmin.adminRoute').'/uploads');
+    }
+
+    /**
+     * File extensions that can be uploaded, or a file renamed to, in lower case.
+     *
+     * @return array<int, string>
+     */
+    private static function allowedExtensions()
+    {
+        $extensions = config('laraadmin.uploads.allowed_extensions', ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'pdf']);
+
+        return array_values(array_map(fn ($extension) => strtolower(trim($extension)), $extensions));
+    }
+
+    /**
+     * A file name without folders, safe to put in a URL path and in HTML.
+     * Characters that could start a tag, end an attribute or the URL path (< > " ' & ? # % and others) become "_".
+     *
+     * @param  mixed  $name
+     * @return string
+     */
+    private static function safeFilename($name)
+    {
+        $name = trim(basename(str_replace('\\', '/', (string) $name)));
+
+        return trim((string) preg_replace('/[^\p{L}\p{M}\p{N} ._\-()\[\]+,=@]/u', '_', $name));
+    }
+
+    /**
+     * The thumbnail size asked for with ?s=, as a whole number of pixels between 1 and
+     * config('laraadmin.uploads.thumbnail_max_size'). Anything that is not a whole number gives 150, as before.
+     * A fixed range also limits how many thumbnails one image can have on disk.
+     *
+     * @param  mixed  $size
+     * @return int
+     */
+    private static function thumbnailSize($size)
+    {
+        if (! is_string($size) || ! ctype_digit($size)) {
+            return 150;
+        }
+
+        return max(1, min((int) $size, (int) config('laraadmin.uploads.thumbnail_max_size', 1000)));
+    }
+
+    /**
+     * Whether a file of this MIME type is shown in the browser instead of downloaded.
+     *
+     * @param  string|false  $type
+     * @return bool
+     */
+    private static function isInlineType($type)
+    {
+        $inline = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp', 'image/x-ms-bmp', 'application/pdf', 'text/plain'];
+
+        return in_array($type, $inline, true) || str_starts_with((string) $type, 'audio/') || str_starts_with((string) $type, 'video/');
     }
 }

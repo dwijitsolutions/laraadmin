@@ -552,7 +552,8 @@ class LAFormMaker
 
                 $params['class'] = 'htmlbox';
                 $params['id'] = 'summernote_'.$field_name;
-                $out .= Form::textarea($field_name, $default_val, $params);
+                // The editor loads the value as HTML, which runs its event handlers: also clean values saved before HTML was sanitized on save
+                $out .= Form::textarea($field_name, LAHtmlSanitizer::clean($default_val), $params);
                 break;
             case 'Image':
                 $out .= '<label for="'.$field_name.'" style="display:block;">'.$label.$required_ast.' :</label>';
@@ -1218,9 +1219,28 @@ class LAFormMaker
     }
 
     /**
+     * Whether a URL is safe to use as a link: http(s), ftp, mailto or tel, or no scheme at all (relative or "example.com").
+     * javascript:, data:, vbscript: and other schemes are not.
+     *
+     * @param  string  $url
+     * @return bool
+     */
+    public static function isSafeUrl($url)
+    {
+        // Browsers ignore control characters and whitespace in the scheme ("java\tscript:")
+        $url = preg_replace('/[\x00-\x20]+/', '', (string) $url);
+        if (! preg_match('/^([a-z][a-z0-9+.\-]*):/i', $url, $match)) {
+            return true;
+        }
+
+        return in_array(strtolower($match[1]), ['http', 'https', 'ftp', 'mailto', 'tel'], true);
+    }
+
+    /**
      * Display field is CRUDs View show.blade.php with Label.
      *
      * Uses blade syntax @la_display('name')
+     * Values are HTML-escaped here; HTML fields are cleaned by LAHtmlSanitizer.
      *
      * @param $module Module Object
      * @param $field_name Field Name for which display has be created
@@ -1245,16 +1265,17 @@ class LAFormMaker
             if (isset($module->row)) {
                 $row = $module->row;
             }
+            $out = '';
             if ($display_row) {
                 $out = '<div class="form-group">';
-                $out .= '<label for="'.$field_name.'" class="col-md-4 col-sm-6 col-xs-6">'.$label.' :</label>';
+                $out .= '<label for="'.$field_name.'" class="col-md-4 col-sm-6 col-xs-6">'.e($label).' :</label>';
             }
             $value = $row->$field_name;
 
             switch ($field_type->name) {
                 case 'Address':
                     if ($value != '') {
-                        $value = $value.'<a target="_blank" class="pull-right btn btn-xs btn-primary btn-circle" href="https://maps.google.com/?q='.$value.'" data-toggle="tooltip" data-placement="left" title="Check location on Map"><i class="fa fa-map-marker"></i></a>';
+                        $value = e($value).'<a target="_blank" class="pull-right btn btn-xs btn-primary btn-circle" href="https://maps.google.com/?q='.e(urlencode($value)).'" data-toggle="tooltip" data-placement="left" title="Check location on Map"><i class="fa fa-map-marker"></i></a>';
                     }
                     break;
                 case 'Checkbox':
@@ -1265,7 +1286,7 @@ class LAFormMaker
                     }
                     break;
                 case 'Currency':
-
+                    $value = e($value);
                     break;
                 case 'Date':
                     if ($value == null) {
@@ -1284,7 +1305,7 @@ class LAFormMaker
                     }
                     break;
                 case 'Decimal':
-
+                    $value = e($value);
                     break;
                 case 'Dropdown':
                     $values = self::process_values($fieldObj['popup_vals']);
@@ -1292,24 +1313,26 @@ class LAFormMaker
                         if ($value != 0) {
                             $moduleVal = LAModule::getByTable(str_replace('@', '', $fieldObj['popup_vals']));
                             if (isset($moduleVal->id)) {
-                                $value = "<a href='".url(config('laraadmin.adminRoute').'/'.$moduleVal->name_db.'/'.$value)."' class='label label-primary'>".$values[$value].'</a> ';
+                                $value = "<a href='".e(url(config('laraadmin.adminRoute').'/'.$moduleVal->name_db.'/'.$value))."' class='label label-primary'>".e($values[$value] ?? $value).'</a> ';
                             } else {
-                                $value = "<a class='label label-primary'>".$values[$value].'</a> ';
+                                $value = "<a class='label label-primary'>".e($values[$value] ?? $value).'</a> ';
                             }
                         } else {
                             $value = 'None';
                         }
+                    } else {
+                        $value = e($value);
                     }
                     break;
                 case 'Email':
-                    $value = '<a href="mailto:'.$value.'">'.$value.'</a>';
+                    $value = '<a href="mailto:'.e($value).'">'.e($value).'</a>';
                     break;
                 case 'File':
                     if ($value != 0 && $value != '0') {
                         $upload = \App\Models\Upload::find($value);
                         if (isset($upload->id)) {
-                            $value = '<a class="preview" target="_blank" href="'.url('files/'.$upload->hash.DIRECTORY_SEPARATOR.$upload->name).'">
-                            <span class="fa-stack fa-lg"><i class="fa fa-square fa-stack-2x"></i><i class="fa fa-file-o fa-stack-1x fa-inverse"></i></span> '.$upload->name.'</a>';
+                            $value = '<a class="preview" target="_blank" href="'.e(url('files/'.$upload->hash.DIRECTORY_SEPARATOR.$upload->name)).'">
+                            <span class="fa-stack fa-lg"><i class="fa fa-square fa-stack-2x"></i><i class="fa fa-file-o fa-stack-1x fa-inverse"></i></span> '.e($upload->name).'</a>';
                         } else {
                             $value = 'Uploaded file not found.';
                         }
@@ -1328,12 +1351,12 @@ class LAFormMaker
                                 $uploadIds[] = $upload->id;
                                 $fileImage = '';
                                 if (in_array($upload->extension, ['jpg', 'png', 'gif', 'jpeg'])) {
-                                    $fileImage = "<img src='".url('files/'.$upload->hash.DIRECTORY_SEPARATOR.$upload->name.'?s=90')."'>";
+                                    $fileImage = "<img src='".e(url('files/'.$upload->hash.DIRECTORY_SEPARATOR.$upload->name.'?s=90'))."'>";
                                 } else {
                                     $fileImage = "<i class='fa fa-file-o'></i>";
                                 }
                                 // $uploadImages .= "<a class='uploaded_file2' upload_id='".$upload->id."' target='_blank' href='".url("files/".$upload->hash.DIRECTORY_SEPARATOR.$upload->name)."'>".$fileImage."<i title='Remove File' class='fa fa-times'></i></a>";
-                                $uploads_html .= '<a class="preview" target="_blank" href="'.url('files/'.$upload->hash.DIRECTORY_SEPARATOR.$upload->name).'" data-toggle="tooltip" data-placement="top" data-container="body" style="display:inline-block;margin-right:5px;" title="'.$upload->name.'">
+                                $uploads_html .= '<a class="preview" target="_blank" href="'.e(url('files/'.$upload->hash.DIRECTORY_SEPARATOR.$upload->name)).'" data-toggle="tooltip" data-placement="top" data-container="body" style="display:inline-block;margin-right:5px;" title="'.e($upload->name).'">
                                         '.$fileImage.'</a>';
                             }
                         }
@@ -1343,15 +1366,16 @@ class LAFormMaker
                     }
                     break;
                 case 'Float':
-
+                    $value = e($value);
                     break;
                 case 'HTML':
+                    $value = LAHtmlSanitizer::clean($value);
                     break;
                 case 'Image':
                     if ($value != 0 && $value != '0') {
                         $upload = \App\Models\Upload::find($value);
                         if (isset($upload->id)) {
-                            $value = '<a class="preview" target="_blank" href="'.url('files/'.$upload->hash.DIRECTORY_SEPARATOR.$upload->name).'"><img src="'.url('files/'.$upload->hash.DIRECTORY_SEPARATOR.$upload->name.'?s=150').'"></a>';
+                            $value = '<a class="preview" target="_blank" href="'.e(url('files/'.$upload->hash.DIRECTORY_SEPARATOR.$upload->name)).'"><img src="'.e(url('files/'.$upload->hash.DIRECTORY_SEPARATOR.$upload->name.'?s=150')).'"></a>';
                         } else {
                             $value = 'Uploaded image not found.';
                         }
@@ -1360,10 +1384,10 @@ class LAFormMaker
                     }
                     break;
                 case 'Integer':
-
+                    $value = e($value);
                     break;
                 case 'JSON':
-                    $value = json_encode($value, JSON_PRETTY_PRINT);
+                    $value = e(json_encode($value, JSON_PRETTY_PRINT));
                     break;
                 case 'List':
                     $list = json_decode($value);
@@ -1371,7 +1395,7 @@ class LAFormMaker
                     if (count($list) > 0) {
                         $value .= "<ol class='pl10'>";
                         foreach ($list as $item) {
-                            $value .= '<li>'.$item.'</li>';
+                            $value .= '<li>'.e($item).'</li>';
                         }
                         $value .= '</ol>';
                     }
@@ -1417,8 +1441,8 @@ class LAFormMaker
                                         <i class="fa fa-ellipsis-v"></i>
                                     </span>'.
                                 '<span class="value_checklist">'.
-                                '<input type="checkbox" '.$readOnly.' row_id="'.$row->id.'"  module_id="'.$module->id.'" module_field_id="'.$module->fields[$field_name]['id'].'" title="'.$checklist->title.'" value="'.$checklist->checked.'" '.($checklist->checked == 'true' ? 'checked' : '').' name="checked" style="position:relative;top:1px;margin:0 2px">'.
-                                '<span style="display:inline-block;"><span class="text '.$class_display.' checklist_title">'.$checklist->title.'</span>'.
+                                '<input type="checkbox" '.$readOnly.' row_id="'.$row->id.'"  module_id="'.$module->id.'" module_field_id="'.$module->fields[$field_name]['id'].'" title="'.e($checklist->title).'" value="'.e($checklist->checked).'" '.($checklist->checked == 'true' ? 'checked' : '').' name="checked" style="position:relative;top:1px;margin:0 2px">'.
+                                '<span style="display:inline-block;"><span class="text '.$class_display.' checklist_title">'.e($checklist->title).'</span>'.
                                 $editable_input.
                                 '</span>'.
                                 '<div class="tools">'.
@@ -1443,7 +1467,7 @@ class LAFormMaker
                     $value = $data;
                     break;
                 case 'Mobile':
-                    $value = '<a target="_blank" href="tel:'.$value.'">'.$value.'</a>';
+                    $value = '<a target="_blank" href="tel:'.e($value).'">'.e($value).'</a>';
                     break;
                 case 'Multiselect':
                     $valueOut = '';
@@ -1456,16 +1480,16 @@ class LAFormMaker
                                 if (in_array($key, $valueSel)) {
                                     $module_link = '';
                                     if (isset($moduleVal->id)) {
-                                        $module_link = "href='".url(config('laraadmin.adminRoute').'/'.$moduleVal->name_db.'/'.$key)."'";
+                                        $module_link = "href='".e(url(config('laraadmin.adminRoute').'/'.$moduleVal->name_db.'/'.$key))."'";
                                     }
-                                    $valueOut .= "<a $module_link class='label label-primary'>".$val.'</a> ';
+                                    $valueOut .= "<a $module_link class='label label-primary'>".e($val).'</a> ';
                                 }
                             }
                         } else {
                             $valueSel = json_decode($value);
                             foreach ($values as $key => $val) {
                                 if (in_array($key, $valueSel)) {
-                                    $valueOut .= "<span class='label label-primary'>".$val.'</span> ';
+                                    $valueOut .= "<span class='label label-primary'>".e($val).'</span> ';
                                 }
                             }
                         }
@@ -1473,16 +1497,16 @@ class LAFormMaker
                     $value = $valueOut;
                     break;
                 case 'Name':
-
+                    $value = e($value);
                     break;
                 case 'Password':
                     $value = '<a href="#" data-toggle="tooltip" data-placement="top" data-container="body" title="Cannot be declassified !!!">********</a>';
                     break;
                 case 'Radio':
-
+                    $value = e($value);
                     break;
                 case 'String':
-
+                    $value = e($value);
                     break;
                 case 'Taginput':
                     $valueOut = '';
@@ -1493,38 +1517,45 @@ class LAFormMaker
                             $valueSel = json_decode($value);
                             foreach ($values as $key => $val) {
                                 if (in_array($key, $valueSel)) {
-                                    $valueOut .= "<a href='".url(config('laraadmin.adminRoute').'/'.$moduleVal->name_db.'/'.$key)."' class='label label-primary'>".$val.'</a> ';
+                                    $valueOut .= "<a href='".e(url(config('laraadmin.adminRoute').'/'.$moduleVal->name_db.'/'.$key))."' class='label label-primary'>".e($val).'</a> ';
                                 }
                             }
                         } else {
                             $valueSel = json_decode($value);
                             foreach ($valueSel as $key => $val) {
-                                $valueOut .= "<span class='label label-primary'>".$val.'</span> ';
+                                $valueOut .= "<span class='label label-primary'>".e($val).'</span> ';
                             }
                         }
                     } else {
                         $valueSel = json_decode($value);
                         foreach ($valueSel as $key => $val) {
-                            $valueOut .= "<span class='label label-primary'>".$val.'</span> ';
+                            $valueOut .= "<span class='label label-primary'>".e($val).'</span> ';
                         }
                     }
                     $value = $valueOut;
                     break;
                 case 'Textarea':
-
+                    $value = e($value);
                     break;
                 case 'TextField':
-
+                    $value = e($value);
                     break;
                 case 'URL':
-                    $value = '<a target="_blank" href="'.$value.'">'.$value.'</a>';
+                    // Link only web and mail addresses: a javascript: or data: URL would run when clicked
+                    if ($value != '' && self::isSafeUrl($value)) {
+                        $value = '<a target="_blank" href="'.e($value).'">'.e($value).'</a>';
+                    } else {
+                        $value = e($value);
+                    }
                     break;
                 case 'Location':
-                    $value = '<a target="_blank" href="https://www.google.co.in/maps/search/'.$value.'">'.$value.'</a>';
+                    $value = '<a target="_blank" href="https://www.google.co.in/maps/search/'.e($value).'">'.e($value).'</a>';
                     break;
                 case 'Color':
-                    if ($value != '') {
+                    if ($value != '' && preg_match('/^(#[0-9a-f]{3,8}|[a-z]+|(rgb|hsl)a?\\([0-9\\s.,%]+\\))$/i', $value)) {
                         $value = "<div class='label' style='background-color:".$value.";font-size:14px;padding:1px 15px 3px 15px;'>".$value.'</div>';
+                    } elseif ($value != '') {
+                        $value = e($value);
                     } else {
                         $value = 'None';
                     }
