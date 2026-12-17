@@ -215,4 +215,47 @@ class StoredMarkupTest extends TestCase
         }
         $this->assertStringContainsString(e(self::IMG), $cells);
     }
+
+    /**
+     * Listing cells are escaped exactly once: DataTables escapes plain columns, and related records are
+     * escaped when they are looked up. Escaping twice would show "&amp;" and "&lt;b&gt;" as text.
+     *
+     * @return void
+     */
+    public function test_listing_cells_are_escaped_once()
+    {
+        $name = 'Tom & Jerry\'s "<b>x</b>"';
+        $once = e($name);
+        $this->assertNotSame(e($once), $once);
+        $link = fn ($path, $id) => '<a '.config('laraadmin.ajaxload').' href="'.url('admin/'.$path.'/'.$id).'">'.$once.'</a>';
+        $row = function ($url, $id) {
+            $rows = $this->asRole('super_admin')->get($url.'?draw=1&start=0&length=50')->assertStatus(200)->json('data');
+            foreach ($rows as $row) {
+                if ((int) $row['id'] === $id) {
+                    return $row;
+                }
+            }
+            $this->fail("Row $id is missing from $url");
+        };
+
+        $employee = Employee::where('email_primary', 'manager@example.com')->firstOrFail();
+        $employee->forceFill(['name' => $name, 'designation' => $name])->save();
+        $category = new BlogCategory;
+        $category->forceFill(['name' => $name, 'url' => 'escaped-once', 'description' => $name])->save();
+        $post = BlogPost::first();
+        $post->forceFill(['title' => $name, 'category_id' => $category->id, 'author_id' => $employee->id])->save();
+
+        $cells = $row('/admin/employee_dt_ajax', $employee->id);
+        $this->assertSame($link('employees', $employee->id), $cells['name']);
+        $this->assertSame($once, $cells['designation']);
+
+        $cells = $row('/admin/blog_category_dt_ajax', $category->id);
+        $this->assertSame($link('blog_categories', $category->id), $cells['name']);
+        $this->assertSame($once, $cells['description']);
+
+        $cells = $row('/admin/blog_post_dt_ajax', $post->id);
+        $this->assertSame($link('blog_posts', $post->id), $cells['title']);
+        $this->assertSame($link('blog_categories', $category->id), $cells['category_id']);
+        $this->assertSame($link('employees', $employee->id), $cells['author_id']);
+    }
 }
